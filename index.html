@@ -49,6 +49,8 @@
   #hold{background:var(--panel);color:var(--ink)} #hold:hover:not(:disabled){background:#2a211e} #hold.down,#hold.down:hover:not(:disabled){color:#1a120e}
   #mic{margin:0 0 8px} #hint{color:var(--soft);font-size:.9rem;margin-top:6px;min-height:1.2em} #scene{touch-action:none}
   .bar i{transition:width .2s linear}
+  #eating{margin-bottom:12px} #eating button{flex:1;min-width:0;padding:13px 10px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis} #feed{background:var(--flame)}
+  #meter i{background:#9fd6a8;transition:none}
   .bar{height:3px;border-radius:3px;background:#ffffff1a;margin:12px 24px 0;overflow:hidden}
   .bar i{display:block;height:100%;width:0;background:var(--flame)}
   #after p{color:var(--soft);font-size:.95rem;margin-bottom:10px}
@@ -93,10 +95,15 @@
     <p id="status" aria-live="polite"></p>
     <button type="button" class="wide" id="mic" hidden>Use my mic to blow</button>
     <button type="button" id="hold" disabled>Or hold here to blow</button>
+    <div class="bar" id="meter" hidden><i></i></div>
     <p id="hint"></p>
     <div class="bar" id="barWrap"><i id="bar"></i></div>
 
     <div id="after" hidden>
+      <div class="row" id="eating">
+        <button type="button" id="eat">Take a bite</button>
+        <button type="button" id="feed">Feed them</button>
+      </div>
       <p>Now leave a few words for each other.</p>
       <form class="row" id="noteForm">
         <input id="note" maxlength="200" autocomplete="off" aria-label="Your note" placeholder="My favourite memory is…">
@@ -140,7 +147,10 @@ let guest = localStorage[K + ":guest"] || null;
 $("name").value = localStorage.cakeName || "";
 
 /* stage: 0 = candle, 1 = cutting, 2 = celebrate. */
-const me = { name:"", stage:0, p:0, round:0, hold:false, note:"", hearts:0, ask:0 };
+const me = { name:"", stage:0, p:0, round:0, hold:false, note:"", hearts:0, ask:0, ate:0, fed:0 };
+const BITES = 5;
+let toast = "", toastUntil = 0;
+const eaten = () => Math.min(BITES, me.ate + me.fed + (them && them.round === me.round ? them.ate + them.fed : 0));
 let them = null, topic, key, clients = [], full = false, soundOn = true, lastSent = 0, seq = 0, seenAt = 0;
 const boot = rand(6), src = new Set();
 const here = () => !!them && performance.now() - them.at < 7000;
@@ -185,6 +195,7 @@ async function receive(payload){
   if (them && them.boot === m.boot && m.seq <= them.seq) return;   // late copy from the other relay
 
   const isNew = !here();
+  const prev = them && them.boot === m.boot && them.round === m.round ? them : null;
   const hearts = them && them.boot === m.boot ? them.hearts : m.hearts;
   them = { ...m, at: performance.now() };
   if (m.hearts > hearts) floatHearts();
@@ -195,6 +206,8 @@ async function receive(payload){
     if (m.stage > me.stage) enter(m.stage);
     if (m.stage === me.stage) me.p = m.p;
   }
+  if (prev && m.round === me.round && m.fed > prev.fed) bite(true, `${m.name} fed you a bite`);
+  else if (prev && m.round === me.round && m.ate > prev.ate) bite(false, `${m.name} took a bite`);
   if (isNew) send();
   render();
 }
@@ -222,7 +235,7 @@ function press(){ if (!$("hold").disabled) { setSrc("btn", true); $("hold").clas
 function release(){ setSrc("btn", false); $("hold").classList.remove("down"); }
 function letGo(){ src.clear(); me.hold = false; $("hold").classList.remove("down"); }
 
-function reset(round){ me.round = round; me.stage = 0; me.p = 0; me.note = ""; $("note").value = ""; letGo(); send(); }
+function reset(round){ me.round = round; me.stage = 0; me.p = 0; me.note = ""; me.ate = me.fed = 0; toast = ""; $("note").value = ""; letGo(); send(); }
 
 function enter(stage){
   me.stage = stage; me.p = 0; letGo(); stopMic();
@@ -237,8 +250,10 @@ function tick(){
   const now = performance.now(), dt = Math.min(now - last, 250) / 1000; last = now;
   if (now > blowUntil) setSrc("blow", false);
   if (now > sawUntil) setSrc("drag", false);
-  if (isHost && here() && me.hold && holdingNow() && them.stage === me.stage && them.round === me.round && me.stage < 2) {
-    me.p = Math.min(1, me.p + dt / (me.stage === 0 ? 1.2 : 4));
+  const same = here() && them.stage === me.stage && them.round === me.round;
+  const breaths = same ? me.hold + holdingNow() : 0;
+  if (isHost && me.stage < 2 && (me.stage === 0 ? breaths > 0 : breaths === 2)) {
+    me.p = Math.min(1, me.p + (me.stage === 0 ? dt * breaths / 2.2 : dt / 4));
     if (me.p >= 1) enter(me.stage + 1);
     else if (now - lastSent > 150) send();
     render();
@@ -246,9 +261,13 @@ function tick(){
   if (now - lastSent > (me.hold ? 200 : 2000)) send();
 }
 
+function bite(toMe, text){
+  toast = text; toastUntil = performance.now() + 2600; window.cake3d?.bite(toMe); tune(toMe ? [660,880] : [520,390]);
+}
+
 function paint3d(){
   const wind = me.stage !== 0 ? 0 : Math.max(src.has("blow") ? .9 : 0, src.has("btn") ? .55 : 0, holdingNow() ? .55 : 0);
-  window.cake3d?.set({ stage: me.stage, p: me.p, wind });
+  window.cake3d?.set({ stage: me.stage, p: me.p, wind, bites: me.stage === 2 ? eaten() : 0 });
 }
 
 function render(){
@@ -266,20 +285,27 @@ function render(){
   else if (!on) text = them ? `${other} stepped away. Waiting for them…` : isHost ? "Waiting for your person to join…" : "Finding your person…";
   else if (me.stage === 2) text = `Happy first year, ${me.name} and ${other}.`;
   else {
-    const job = me.stage === 0 ? "Blow out the candle together" : "Saw down through the cake together";
+    const job = me.stage === 0 ? "Blow out the candle" : "Saw down through the cake together";
     if (me.hold && holdingNow()) text = "Together now, keep going";
     else if (me.hold) text = `Waiting for ${other}…`;
     else if (holdingNow()) text = me.stage === 0 ? `${other} is blowing. Now you!` : `${other} has the knife. Join in!`;
     else text = job + ".";
   }
+  if (me.stage === 2 && on && !full) {
+    if (performance.now() < toastUntil) text = toast;
+    else if (eaten() >= BITES) text = "All gone. That was a good one.";
+  }
   $("status").textContent = text;
+  $("eating").hidden = !on || eaten() >= BITES;
+  $("feed").textContent = `Feed ${other}`;
 
   const playing = on && !full && me.stage < 2;
   $("hold").hidden = $("barWrap").hidden = !playing;
   $("hold").disabled = !playing;
   $("hold").textContent = me.stage === 0 ? "Or hold here to blow" : "Or hold here to cut";
-  $("mic").hidden = !(playing && me.stage === 0 && !mic && navigator.mediaDevices);
-  $("hint").textContent = !playing ? "" : me.stage === 0 ? (mic ? "Mic is on. Blow at your phone." : "") : "Drag your finger up and down on the cake.";
+  $("mic").hidden = !(playing && me.stage === 0 && !mic);
+  $("meter").hidden = !(playing && mic);
+  $("hint").textContent = !playing ? "" : me.stage === 0 ? (micNote || (mic ? "Mic is on. Blow hard, close to the bottom of your phone." : "")) : "Drag your finger up and down on the cake.";
   document.querySelector(".people").hidden = full;
   $("love").hidden = full;
   $("bar").style.width = me.p * 100 + "%";
@@ -311,34 +337,47 @@ table.addEventListener("pointermove", e => {
 });
 ["pointerup","pointercancel"].forEach(t => table.addEventListener(t, () => { finger = null; sawUntil = 0; setSrc("drag", false); }));
 
-/* blow into the microphone: a breath is a loud rumble with little high-pitched content */
-let mic = null, blowUntil = 0;
+/* blow into the microphone: a breath is loud, low-pitched rumble */
+let mic = null, blowUntil = 0, micNote = "", micLevel = 0;
+function say(text){ micNote = text; render(); }
 async function startMic(){
+  if (!navigator.mediaDevices?.getUserMedia) return say("This browser can't use the mic. Open the link in Safari or Chrome.");
+  let ctx, stream;
+  try { ctx = new AudioContext(); ctx.resume(); } catch { return say("Sound input isn't supported here. Hold the button instead."); }  // must start inside the tap, or iPhones keep it muted
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio:{ echoCancellation:false, noiseSuppression:false, autoGainControl:false } });
-    if (me.stage !== 0) { stream.getTracks().forEach(t => t.stop()); return; }
-    const ctx = new AudioContext(); ctx.resume();
-    const an = ctx.createAnalyser(); an.fftSize = 1024; an.smoothingTimeConstant = .5;
-    ctx.createMediaStreamSource(stream).connect(an);
-    const d = new Uint8Array(an.frequencyBinCount), hz = ctx.sampleRate / 1024;
-    const band = (lo, hi) => { const x = d.slice(Math.ceil(lo/hz), Math.ceil(hi/hz)); return x.reduce((a, v) => a + v, 0) / x.length; };
-    const cal = []; let base = null, held = 0, before = performance.now(); const t0 = before;
-    mic = { stream, ctx, timer: setInterval(() => {
-      an.getByteFrequencyData(d);
-      const now = performance.now(), dt = Math.min(now - before, 80); before = now;
-      const low = band(50, 450);
-      if (now - t0 < 800) { cal.push(low); return; }
-      if (base === null) base = cal.sort((a, b) => a - b)[cal.length >> 1] || 0;
-      const hit = low > Math.max(base * 1.5, base + 25) && band(450, 1200) > base * .5 && band(1200, 2300) < low * .8;
-      held = Math.max(0, Math.min(400, held + (hit ? dt : -dt)));
-      if (hit && held > 200) { blowUntil = now + 900; setSrc("blow", true); }
-    }, 40) };
-    render();
-  } catch { $("hint").textContent = "No microphone. Hold the button instead."; $("mic").hidden = true; }
+    stream = await navigator.mediaDevices.getUserMedia({ audio:{ echoCancellation:false, noiseSuppression:false, autoGainControl:false } });
+  } catch (err) {
+    ctx.close();
+    return say(err.name === "NotAllowedError" ? "The mic is blocked. Allow it in your browser's site settings, then tap again." : "Couldn't open the mic. Hold the button instead.");
+  }
+  if (me.stage !== 0 || mic) { stream.getTracks().forEach(t => t.stop()); ctx.close(); return; }
+  await ctx.resume().catch(() => {});
+  const an = ctx.createAnalyser(); an.fftSize = 1024; an.smoothingTimeConstant = .4;
+  const sink = ctx.createGain(); sink.gain.value = 0;             // silent path so every browser keeps processing
+  ctx.createMediaStreamSource(stream).connect(an); an.connect(sink).connect(ctx.destination);
+  const wave = new Float32Array(an.fftSize), bins = new Uint8Array(an.frequencyBinCount), hz = ctx.sampleRate / an.fftSize;
+  const band = (lo, hi) => { let sum = 0, n = 0; for (let i = Math.ceil(lo/hz); i < hi/hz; i++, n++) sum += bins[i]; return sum / n; };
+  let floor = .012, held = 0, peak = 0, before = performance.now(); const t0 = before;
+  micNote = "";
+  mic = { stream, ctx, timer: setInterval(() => {
+    an.getFloatTimeDomainData(wave); an.getByteFrequencyData(bins);
+    const now = performance.now(), dt = Math.min(now - before, 80); before = now;
+    const rms = Math.sqrt(wave.reduce((a, v) => a + v * v, 0) / wave.length);
+    floor = rms < floor ? rms : Math.min(.02, floor * 1.003);     // quietest recent level, never high enough to hide a breath
+    peak = Math.max(peak, rms);
+    micLevel = Math.min(1, rms / .15);
+    $("meter").firstElementChild.style.width = micLevel * 100 + "%";
+    const low = band(30, 500), high = band(2000, 6000);
+    const hit = rms > Math.max(.035, floor * 3) && low > 80 && low > high * 1.2;
+    held = Math.max(0, Math.min(400, held + (hit ? dt : -dt * .6)));
+    if (hit && held > 120) { blowUntil = now + 900; setSrc("blow", true); }
+    if (now - t0 > 4000 && peak < .002 && !micNote) say("I can't hear anything. A call may be using the mic, so hold the button instead.");
+  }, 40) };
+  render();
 }
 function stopMic(){
   if (!mic) return;
-  clearInterval(mic.timer); mic.stream.getTracks().forEach(t => t.stop()); mic.ctx.close(); mic = null; blowUntil = 0;
+  clearInterval(mic.timer); mic.stream.getTracks().forEach(t => t.stop()); mic.ctx.close(); mic = null; blowUntil = 0; micNote = ""; micLevel = 0;
 }
 $("mic").addEventListener("click", startMic);
 
@@ -397,6 +436,8 @@ $("noteForm").addEventListener("submit", e => {
   me.note = $("note").value.trim(); send();
   e.submitter.textContent = "Sent"; setTimeout(() => e.submitter.textContent = "Send", 1500);
 });
+$("eat").addEventListener("click", () => { if (eaten() < BITES) { me.ate++; bite(true, "Mm. So good."); send(); render(); } });
+$("feed").addEventListener("click", () => { if (eaten() < BITES) { me.fed++; bite(false, `A bite for ${them ? them.name : "you"}`); send(); render(); } });
 $("love").addEventListener("click", () => { me.hearts++; floatHearts(); send(); });
 $("sound").addEventListener("click", () => {
   soundOn = !soundOn; $("sound").textContent = soundOn ? "Sound on" : "Sound off"; $("sound").setAttribute("aria-pressed", soundOn);

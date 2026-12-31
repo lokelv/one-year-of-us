@@ -1,6 +1,11 @@
 /* The 3D table: a chocolate drip cake, one candle, a knife. The page only calls window.cake3d.set(). */
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { RGBELoader } from "three/addons/loaders/RGBELoader.js";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 
 const R = 1.45, H = 1.15, SLICE = 0.62, TAU = Math.PI * 2;
 const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -19,6 +24,18 @@ scene.fog = new THREE.Fog("#0f0b0a", 11, 26);
 scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 scene.environmentIntensity = .32;
 const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 80);
+
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
+composer.addPass(new RenderPass(scene, camera));
+composer.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), .42, .45, 1.05));
+composer.addPass(new OutputPass());
+
+/* a real studio for reflections (Poly Haven, CC0); the built-in room stays if it can't load */
+new RGBELoader().load("https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/brown_photostudio_02_1k.hdr", (hdr) => {
+  hdr.mapping = THREE.EquirectangularReflectionMapping;
+  scene.environment = new THREE.PMREMGenerator(renderer).fromEquirectangular(hdr).texture;
+  scene.environmentIntensity = .42;
+});
 
 /* ---------- painted textures ---------- */
 function paint(w, h, draw, color = true) {
@@ -80,7 +97,7 @@ const flameTex = paint(128, 256, (g) => {
 /* ---------- materials ---------- */
 const M = (o) => new THREE.MeshPhysicalMaterial(o);
 const butter = M({ color: "#6a3b27", roughness: 0.62, bumpMap: butterBump, bumpScale: 2.2, sheen: 0.4, sheenColor: "#c08a68", side: THREE.DoubleSide });
-const ganache = M({ color: "#160703", roughness: 0.16, clearcoat: 1, clearcoatRoughness: 0.06, side: THREE.DoubleSide });
+const ganache = M({ color: "#2a1007", roughness: 0.17, clearcoat: 1, clearcoatRoughness: 0.06, side: THREE.DoubleSide });
 const inside = M({ map: crumb, bumpMap: crumb, bumpScale: 1.5, roughness: 0.85, side: THREE.DoubleSide });
 const porcelain = M({ color: "#2b2523", roughness: 0.34, clearcoat: 0.6 });
 const berryRed = M({ color: "#9d0f2c", roughness: 0.28, clearcoat: 0.6, sheen: 0.6, sheenColor: "#ff6a7d" });
@@ -187,13 +204,44 @@ for (let i = 0; i < 60; i++) {
   flake.rotation.set(-Math.PI / 2 + (rnd() - .5) * .5, 0, rnd() * 3); rest.add(at(flake, phi, .3 + rnd() * (R - .45), H + .05));
 }
 
+const shardMat = M({ color: "#5b2c17", roughness: .34, clearcoat: .5 });
+const cherryRed = M({ color: "#5c0314", roughness: .12, clearcoat: 1, clearcoatRoughness: .05 });
+const stemMat = M({ color: "#6b5a24", roughness: .6 });
+function cherry(s) {
+  const g = new THREE.Group(), geo = new THREE.SphereGeometry(.15 * s, 40, 28), p = geo.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), top = Math.max(0, y / (.15 * s));
+    p.setY(i, y * .92 - Math.pow(top, 12) * .045 * s + .14 * s); p.setX(i, x * 1.04); p.setZ(i, z);
+  }
+  geo.computeVertexNormals();
+  const bend = new THREE.CatmullRomCurve3([[0, .23, 0], [.03, .36, 0], [.11, .48, .02]].map((v) => new THREE.Vector3(...v).multiplyScalar(s)));
+  g.add(new THREE.Mesh(geo, cherryRed), new THREE.Mesh(new THREE.TubeGeometry(bend, 16, .009 * s, 8), stemMat));
+  return g;
+}
+[1.75, 2.75, 3.6, 4.45].forEach((phi, i) => {
+  const c = cherry(1 + rnd() * .15); c.rotation.set((rnd() - .5) * .4, rnd() * TAU, (rnd() - .5) * .4);
+  rest.add(shadowed(at(c, phi, R - .52 - (i % 2) * .08)));
+});
+/* thin broken chocolate, standing at the back */
+[[2.55, 1], [2.95, 1.35], [3.35, .9]].forEach(([phi, k]) => {
+  const shape = new THREE.Shape(); shape.moveTo(-.2, 0); shape.lineTo(.22, 0); shape.lineTo(.17, .3 * k); shape.lineTo(.04, .24 * k); shape.lineTo(-.05, .58 * k); shape.lineTo(-.17, .22 * k);
+  const shard = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: .022, bevelThickness: .006, bevelSize: .006, bevelSegments: 2 }), shardMat);
+  shard.scale.set(1, .72, 1);
+  shard.rotation.set(-.2, phi + Math.PI, (rnd() - .5) * .25); rest.add(shadowed(at(shard, phi, R - .62, H + .02)));
+});
+
 /* one tall candle, on the slice */
 const candle = new THREE.Group();
 const stick = new THREE.Mesh(new THREE.CylinderGeometry(.036, .042, .78, 24), M({ color: "#efe3cc", roughness: .4, sheen: .5, emissive: "#3a2408" }));
 stick.position.y = .39;
 const holder = new THREE.Mesh(new THREE.CylinderGeometry(.065, .08, .06, 24), gold); holder.position.y = .03;
 const wick = new THREE.Mesh(new THREE.CylinderGeometry(.006, .006, .07, 6), M({ color: "#140c08" })); wick.position.y = .815;
-candle.add(stick, holder, wick); shadowed(candle); at(candle, 0, R - .78); slice.add(candle);
+candle.add(stick, holder, wick);
+for (let i = 0; i < 4; i++) {
+  const len = .05 + rnd() * .12, a = rnd() * TAU, run = new THREE.Mesh(new THREE.CapsuleGeometry(.008, len, 4, 8), stick.material);
+  run.position.set(Math.cos(a) * .036, .775 - len / 2, Math.sin(a) * .036); candle.add(run);
+}
+shadowed(candle); at(candle, 0, R - .78); slice.add(candle);
 const sprite = (map, blending = THREE.AdditiveBlending) => new THREE.Sprite(new THREE.SpriteMaterial({ map, blending, depthWrite: false, transparent: true }));
 /* a flame that leans when blown: a stretched drop bent by a "wind" uniform */
 const flameGeo = new THREE.SphereGeometry(.5, 32, 32); flameGeo.translate(0, .5, 0); flameGeo.scale(.11, .3, .11);
@@ -217,6 +265,52 @@ const ember = new THREE.Mesh(new THREE.SphereGeometry(.012, 10, 8), new THREE.Me
 ember.position.y = .852; ember.visible = false; candle.add(ember);
 const halo = sprite(glowTex([[0, "rgba(255,170,70,.45)"], [1, "rgba(255,140,40,0)"]])); halo.position.y = .96; halo.scale.setScalar(1.15); candle.add(halo);
 
+/* eating: the shader trims the slice from its outer end, with a scalloped tooth edge */
+const BITES = 5, biteAt = { value: R + 1 };
+slice.children.slice(0, 4).forEach((m) => {
+  const mat = m.material.clone();
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.biteAt = biteAt;
+    sh.vertexShader = "varying vec3 vSlice;\n" + sh.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\n vSlice = position;");
+    sh.fragmentShader = "uniform float biteAt; varying vec3 vSlice;\n" + sh.fragmentShader.replace("void main() {", "void main() {\n if (vSlice.z > biteAt - .07 * abs(sin(vSlice.x * 16.))) discard;");
+  };
+  mat.customProgramCacheKey = () => "bitten";
+  m.material = mat;
+});
+const bitten = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, 48, 1), inside); bitten.visible = false; slice.add(bitten);
+let bites = 0;
+function setBites(n) {
+  bites = n;
+  const z = n ? R * (1 - n / BITES) : R + 1;
+  biteAt.value = n ? z : R + 1;
+  bitten.visible = n > 0 && n < BITES;
+  if (bitten.visible) {
+    const half = z * Math.tan(SLICE / 2), p = bitten.geometry.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const col = i % 49, x = (col / 48 * 2 - 1) * half, y = i < 49 ? H + .02 : 0;
+      p.setXYZ(i, x, y, z - .07 * Math.abs(Math.sin(x * 16)));
+    }
+    p.needsUpdate = true; bitten.geometry.computeVertexNormals(); bitten.geometry.computeBoundingSphere();
+  }
+  slice.children.forEach((o, i) => {
+    if (o === bitten) return;
+    if (i < 4) { o.visible = n < BITES; o.castShadow = !n; }
+    else o.visible = !n || (o !== candle && o.position.z < z - .1);
+  });
+}
+
+const fork = new THREE.Group(); fork.visible = false; scene.add(fork);
+{
+  const shaft = new THREE.Mesh(new THREE.CapsuleGeometry(.035, .8, 6, 16), steel); shaft.rotation.x = Math.PI / 2; shaft.position.z = .72;
+  const neck = new THREE.Mesh(new THREE.BoxGeometry(.17, .022, .09), steel); neck.position.z = .26;
+  fork.add(shaft, neck);
+  for (let i = -1; i <= 1; i++) { const tine = new THREE.Mesh(new THREE.BoxGeometry(.03, .016, .3), steel); tine.position.set(i * .065, 0, .08); fork.add(tine); }
+  const morsel = new THREE.Mesh(new THREE.BoxGeometry(.26, .2, .22, 2, 2, 2), [inside, inside, ganache, butter, inside, inside]); morsel.position.set(0, .11, 0); morsel.rotation.y = .2;
+  fork.add(morsel); shadowed(fork);
+}
+let forkAt = -9, forkMine = true, forkPending = null;
+const forkFrom = new THREE.Vector3(), forkTo = new THREE.Vector3();
+
 /* cut marks and knife */
 const cutMat = M({ color: "#0b0402", roughness: .9 });
 const marks = [-SLICE / 2, SLICE / 2].map((phi) => {
@@ -238,6 +332,18 @@ const plate = new THREE.Mesh(new THREE.LatheGeometry([[0, -.09], [2.1, -.09], [2
 plate.receiveShadow = true; plate.castShadow = true; scene.add(plate);
 const table = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), M({ map: wood, roughness: .68 }));
 table.rotation.x = -Math.PI / 2; table.position.y = -.1; table.receiveShadow = true; scene.add(table);
+
+const photo = (kind, color) => {
+  const tex = new THREE.TextureLoader().load(`https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/dark_wood/dark_wood_${kind}_1k.jpg`, () => {
+    if (kind === "diff") { table.material.map = tex; table.material.color.set("#5d6468"); }
+    if (kind === "nor_gl") table.material.normalMap = tex;
+    if (kind === "rough") { table.material.roughnessMap = tex; table.material.roughness = 1; }
+    table.material.needsUpdate = true;
+  });
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(7, 7); tex.anisotropy = 8;
+  if (color) tex.colorSpace = THREE.SRGBColorSpace;
+};
+photo("diff", true); photo("nor_gl"); photo("rough");
 
 /* distant, out-of-focus room lights */
 const bokehTex = glowTex([[0, "rgba(255,190,110,.55)"], [.62, "rgba(255,170,90,.38)"], [1, "rgba(255,150,70,0)"]]);
@@ -262,7 +368,7 @@ const fire = new THREE.PointLight("#ff9b3d", 4, 9, 1.6); fire.position.y = 1.02;
 /* ---------- state and motion ---------- */
 let smoothDist = 0, smoothLift = 0, want = { stage: 0, p: 0 }, shownStage = 0, p = 0, out = 0;
 let saw = 0, life = 0, wind = 0, windV = 0, born = -1, lastCut = 0, nextCrumb = 0;
-window.cake3d = { set(s) { want = s; }, saw(dy) { saw = THREE.MathUtils.clamp(saw + dy * .004, -.28, .28); } };
+window.cake3d = { set(s) { want = s; }, bite(toMe) { forkPending = toMe; }, saw(dy) { saw = THREE.MathUtils.clamp(saw + dy * .004, -.28, .28); } };
 
 /* toppings drop into place when the page opens */
 const toppings = [...rest.children.slice(4), ...slice.children.slice(4)].filter((o) => o !== candle).map((o, i) => ({ o, y: o.position.y, s: o.scale.x, at: .5 + (i % 40) * .028 }));
@@ -280,7 +386,7 @@ embers.frustumCulled = false; scene.add(embers);
 const clock = new THREE.Clock();
 function fit() {
   const w = canvas.clientWidth, h = canvas.clientHeight;
-  renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
+  renderer.setSize(w, h, false); composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix();
 }
 addEventListener("resize", fit); fit();
 
@@ -354,6 +460,26 @@ renderer.setAnimationLoop(() => {
     pos.needsUpdate = true;
   }
 
+  const n = done ? want.bites || 0 : 0;
+  if (n !== bites) setBites(n);
+  if (forkPending !== null) {
+    forkMine = forkPending; forkPending = null; forkAt = t;
+    forkFrom.set(0, H * .75, .86 + R * (1 - Math.max(0, (want.bites || 1) - 1) / BITES) - .15);
+    crumbs.filter((c) => !c.visible).slice(0, 9).forEach((c) => {
+      c.position.set((rnd() - .5) * .4, H * .7, forkFrom.z); c.userData.v.set((rnd() - .5) * .9, .4 + rnd() * .7, rnd() * .8); c.visible = true;
+    });
+  }
+  const f = (t - forkAt) / 1.7;
+  fork.visible = f >= 0 && f < 1;
+  if (fork.visible) {
+    if (forkMine) forkTo.copy(camera.position).multiplyScalar(.6).add(new THREE.Vector3(.1, -.2, 0));
+    else forkTo.set(4.2, 3.6, 2.5);
+    const e = f * f * (3 - 2 * f);
+    fork.position.lerpVectors(forkFrom, forkTo, e); fork.position.y += Math.sin(e * Math.PI) * .7;
+    fork.rotation.set(-.35 + e * .2, .5 - e * .35, Math.sin(e * 6) * .08);
+    fork.scale.setScalar(1.6 * (f > .85 ? Math.max(.001, (1 - f) / .15) : 1));
+  }
+
   const k = out * out * (3 - 2 * out);
   slice.position.z = k * .86; slice.position.y = Math.sin(k * Math.PI) * .3;
 
@@ -375,6 +501,6 @@ renderer.setAnimationLoop(() => {
   camera.lookAt(0, .75, .2);
   scene.fog.near = dist + 2; scene.fog.far = dist + 17;
   if (!calm) bokeh.forEach((s, i) => (s.position.y += Math.sin(t * .3 + i) * .0007));
-  renderer.render(scene, camera);
+  composer.render();
 });
 document.body.classList.add("has3d");
