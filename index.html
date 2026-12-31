@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0f0b0a">
+<title>One year of us</title>
+<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.170.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.170.0/examples/jsm/"}}</script>
+<script type="module" src="cake3d.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=Instrument+Sans:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root{--night:#0f0b0a;--ink:#f6f0e8;--soft:#b9aea3;--flame:#f0b765;--panel:#1c1614}
+  *{box-sizing:border-box;margin:0;padding:0}
+  [hidden]{display:none!important}
+  html,body{height:100%}
+  body{font-family:"Instrument Sans",system-ui,sans-serif;background:var(--night);color:var(--ink);overflow:hidden}
+  #scene{position:fixed;inset:0;width:100%;height:100%;display:block}
+  main{position:relative;z-index:1;height:100vh;height:100dvh;display:flex;flex-direction:column;align-items:center;text-align:center;
+    padding:max(26px,env(safe-area-inset-top)) 20px max(18px,env(safe-area-inset-bottom));pointer-events:none}
+  main>*{pointer-events:auto}
+  h1{font-family:"Instrument Serif",Georgia,serif;font-weight:400;font-size:clamp(2.9rem,11vw,5.2rem);line-height:.95;letter-spacing:-.02em;text-wrap:balance;text-shadow:0 2px 24px #000}
+  p.sub{margin-top:10px;color:var(--soft);text-shadow:0 1px 8px #000}
+  #join,#party{margin-top:auto;width:100%;max-width:420px}
+  label{display:block;text-align:left;margin:0 0 8px 6px;color:var(--soft);font-size:.95rem}
+  input{width:100%;font:inherit;padding:15px 20px;border-radius:999px;border:0;background:var(--panel);color:var(--ink);min-width:0}
+  input::placeholder{color:#8f847a}
+  input:focus-visible,button:focus-visible{outline:2px solid var(--flame);outline-offset:3px}
+  button{font:inherit;font-weight:600;cursor:pointer;border:0;border-radius:999px;padding:15px 24px;background:var(--ink);color:#1a120e;transition:transform .15s,background .25s}
+  button:hover:not(:disabled){background:#fff}
+  button:active:not(:disabled){transform:scale(.98)}
+  button:disabled{opacity:.35;cursor:default}
+  button.wide{width:100%;margin-top:10px}
+  button.ghost{background:none;color:var(--soft);padding:8px 12px;font-weight:400;font-size:.95rem}
+  button.ghost:hover:not(:disabled){background:var(--panel);color:var(--ink)}
+  .people{display:flex;justify-content:center;gap:26px;margin-bottom:12px}
+  .person{display:flex;align-items:center;gap:8px;max-width:45%;transition:color .25s;color:var(--soft)}
+  .person b{width:7px;height:7px;border-radius:50%;background:#4a403a;flex:none}
+  .person.on{color:var(--ink)} .person.on b{background:#9fd6a8}
+  .person.holding{color:var(--flame)} .person.holding b{background:var(--flame);box-shadow:none;transform:scale(1.5)}
+  .person span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  #invite p{color:var(--soft);font-size:.95rem;margin-bottom:10px}
+  .row{display:flex;gap:8px}
+  #status{text-wrap:balance;font-family:"Instrument Serif",Georgia,serif;font-size:1.55rem;line-height:1.15;min-height:2.3em;display:flex;align-items:center;justify-content:center;margin:6px 0;text-shadow:0 2px 14px #000}
+  #hold{width:100%;font-size:1.05rem;padding:19px;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:none}
+  #hold.down,#hold.down:hover{background:var(--flame)}
+  #hold{background:var(--panel);color:var(--ink)} #hold:hover:not(:disabled){background:#2a211e} #hold.down,#hold.down:hover:not(:disabled){color:#1a120e}
+  #mic{margin:0 0 8px} #hint{color:var(--soft);font-size:.9rem;margin-top:6px;min-height:1.2em} #scene{touch-action:none}
+  .bar i{transition:width .2s linear}
+  .bar{height:3px;border-radius:3px;background:#ffffff1a;margin:12px 24px 0;overflow:hidden}
+  .bar i{display:block;height:100%;width:0;background:var(--flame)}
+  #after p{color:var(--soft);font-size:.95rem;margin-bottom:10px}
+  #theirNote{margin-top:10px;background:var(--panel);border-radius:18px;padding:12px 18px;font-family:"Instrument Serif",Georgia,serif;font-size:1.4rem;line-height:1.2;text-align:left;overflow-wrap:anywhere;max-height:18vh;overflow:auto}
+  #theirNote,#after p#theirNote{color:var(--ink);font-size:1.4rem;margin:10px 0 0}
+  .tools{display:flex;justify-content:center;flex-wrap:wrap;margin-top:8px}
+  #net{margin-top:6px;font-size:.85rem;color:var(--soft);min-height:1em}
+  body:not(.has3d) #scene{opacity:0}
+  .bit{position:fixed;top:-12px;width:4px;height:7px;border-radius:1px;pointer-events:none;z-index:5;animation:fall linear forwards}
+  @keyframes fall{to{transform:translate3d(30px,110vh,0) rotate3d(1,1,.4,900deg)}}
+  .heart{position:fixed;bottom:-20px;width:10px;height:10px;border-radius:50%;background:var(--flame);pointer-events:none;z-index:5;animation:rise 3.4s ease-out forwards}
+  @keyframes rise{20%{opacity:1}to{transform:translate3d(20px,-75vh,0) scale(.3);opacity:0}}
+  @media (max-height:700px){h1{font-size:2.4rem}p.sub{display:none}#status{font-size:1.25rem}}
+  @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.bit,.heart{display:none}}
+</style>
+</head>
+<body>
+<canvas id="scene" role="img" aria-label="A chocolate drip cake with berries and a single candle on a wooden table"></canvas>
+
+<main>
+  <h1>One year of us</h1>
+  <p class="sub" id="sub">One cake, two places. Cut it together.</p>
+
+  <form id="join">
+    <label for="name">Your name</label>
+    <input id="name" maxlength="20" autocomplete="off" required placeholder="How should they see you?">
+    <button class="wide" id="joinBtn">Set the table</button>
+  </form>
+
+  <section id="party" hidden>
+    <div class="people">
+      <div class="person on" id="meChip"><b></b><span id="meName"></span></div>
+      <div class="person" id="themChip"><b></b><span id="themName">Waiting…</span></div>
+    </div>
+
+    <div id="invite">
+      <p>Send this link to your person. Only the two of you should have it.</p>
+      <div class="row"><input id="link" readonly aria-label="Invite link"><button type="button" id="copy">Copy</button></div>
+    </div>
+
+
+    <p id="status" aria-live="polite"></p>
+    <button type="button" class="wide" id="mic" hidden>Use my mic to blow</button>
+    <button type="button" id="hold" disabled>Or hold here to blow</button>
+    <p id="hint"></p>
+    <div class="bar" id="barWrap"><i id="bar"></i></div>
+
+    <div id="after" hidden>
+      <p>Now leave a few words for each other.</p>
+      <form class="row" id="noteForm">
+        <input id="note" maxlength="200" autocomplete="off" aria-label="Your note" placeholder="My favourite memory is…">
+        <button>Send</button>
+      </form>
+      <p id="theirNote" hidden></p>
+    </div>
+
+    <div class="tools">
+      <button type="button" class="ghost" id="free" hidden>Free the other seat</button>
+      <button type="button" class="ghost" id="love">Send love</button>
+      <button type="button" class="ghost" id="sound" aria-pressed="true">Sound on</button>
+      <button type="button" class="ghost" id="again" hidden>Cut another cake</button>
+    </div>
+  </section>
+
+  <p id="net" aria-live="polite"></p>
+</main>
+
+<script src="https://unpkg.com/mqtt@5.10.4/dist/mqtt.min.js"></script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const BROKERS = ["wss://broker.emqx.io:8084/mqtt", "wss://broker.hivemq.com:8884/mqtt"];
+const b64 = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+const rand = n => b64(crypto.getRandomValues(new Uint8Array(n)));
+const enc = new TextEncoder(), dec = new TextDecoder();
+
+const invited = /^#r=[\w-]{16,}$/.test(location.hash);
+const secret = invited ? location.hash.slice(3) : rand(16);
+if (invited) { $("joinBtn").textContent = "Take your seat"; $("sub").textContent = "A seat is saved for you."; }
+
+/* Seats: whoever creates the link is the host and holds the only other seat. Only the host hands it
+   out and only the host moves the cake on, so two phones can never disagree and a third is refused. */
+const slot = /^(localhost|127\.)/.test(location.hostname) ? new URLSearchParams(location.search).get("seat") || "" : "";
+const K = "cake:" + secret + slot;
+if (!invited) localStorage[K + ":host"] = "1";
+const isHost = !!localStorage[K + ":host"];
+const myId = localStorage[K + ":id"] || (localStorage[K + ":id"] = rand(9));
+let guest = localStorage[K + ":guest"] || null;
+$("name").value = localStorage.cakeName || "";
+
+/* stage: 0 = candle, 1 = cutting, 2 = celebrate. */
+const me = { name:"", stage:0, p:0, round:0, hold:false, note:"", hearts:0, ask:0 };
+let them = null, topic, key, clients = [], full = false, soundOn = true, lastSent = 0, seq = 0, seenAt = 0;
+const boot = rand(6), src = new Set();
+const here = () => !!them && performance.now() - them.at < 7000;
+const holdingNow = () => !!them && them.hold && performance.now() - them.at < 900;
+
+async function derive(){
+  const hash = s => crypto.subtle.digest("SHA-256", enc.encode(s));
+  topic = "anniv-cake/" + b64(await hash("topic:" + secret)).slice(0,24);
+  key = await crypto.subtle.importKey("raw", await hash("key:" + secret), "AES-GCM", false, ["encrypt","decrypt"]);
+}
+
+async function send(){
+  if (!key || full) return;
+  lastSent = performance.now();
+  const body = JSON.stringify({ ...me, id:myId, boot, seq:++seq, role: isHost ? "host" : "guest", guest });
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const data = new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM", iv}, key, enc.encode(body)));
+  const packet = new Uint8Array(12 + data.length);
+  packet.set(iv); packet.set(data, 12);
+  const text = b64(packet);
+  clients.forEach(c => c.connected && c.publish(topic, text));
+}
+
+async function receive(payload){
+  let m;
+  try {
+    const raw = Uint8Array.from(atob(payload.toString().replace(/-/g,"+").replace(/_/g,"/")), c => c.charCodeAt(0));
+    m = JSON.parse(dec.decode(await crypto.subtle.decrypt({name:"AES-GCM", iv:raw.slice(0,12)}, key, raw.slice(12))));
+  } catch { return; }
+  if (m.id === myId) return;
+
+  if (isHost) {
+    if (m.role !== "guest") return;
+    if (!guest) guest = localStorage[K + ":guest"] = m.id;
+    if (m.id !== guest) { send(); return; }              // the reply tells them the seat is taken
+  } else {
+    if (m.role !== "host") return;
+    const taken = !!m.guest && m.guest !== myId;
+    if (taken !== full) { full = taken; if (full) { src.clear(); me.hold = false; them = null; } render(); }
+    if (m.guest !== myId) return;                        // not seated: take nothing from this party
+  }
+  if (them && them.boot === m.boot && m.seq <= them.seq) return;   // late copy from the other relay
+
+  const isNew = !here();
+  const hearts = them && them.boot === m.boot ? them.hearts : m.hearts;
+  them = { ...m, at: performance.now() };
+  if (m.hearts > hearts) floatHearts();
+  if (isHost) {
+    if (m.ask > me.round) reset(m.ask);
+  } else {
+    if (m.round !== me.round) reset(m.round);
+    if (m.stage > me.stage) enter(m.stage);
+    if (m.stage === me.stage) me.p = m.p;
+  }
+  if (isNew) send();
+  render();
+}
+
+function connect(){
+  clients = BROKERS.map(url => {
+    const c = mqtt.connect(url, { reconnectPeriod:3000, connectTimeout:8000 });
+    c.on("connect", () => c.subscribe(topic, () => { send(); render(); }));
+    c.on("message", (_, payload) => receive(payload));
+    c.on("close", render);
+    c.on("error", () => {});
+    return c;
+  });
+}
+
+/* "holding" can come from the button, a finger sawing the cake, or a breath in the mic */
+function setSrc(name, on){
+  if (on) src.add(name); else src.delete(name);
+  const hold = src.size > 0;
+  if (hold === me.hold) return;
+  me.hold = hold; if (hold) last = performance.now();
+  send(); render();
+}
+function press(){ if (!$("hold").disabled) { setSrc("btn", true); $("hold").classList.add("down"); } }
+function release(){ setSrc("btn", false); $("hold").classList.remove("down"); }
+function letGo(){ src.clear(); me.hold = false; $("hold").classList.remove("down"); }
+
+function reset(round){ me.round = round; me.stage = 0; me.p = 0; me.note = ""; $("note").value = ""; letGo(); send(); }
+
+function enter(stage){
+  me.stage = stage; me.p = 0; letGo(); stopMic();
+  if (stage === 1) setTimeout(() => tune([523,392]), 250);
+  if (stage === 2) { confetti(); tune([523,659,784,1047,784,1047]); }
+  send(); render();
+}
+
+/* Only the host counts, and only while BOTH are holding. */
+let last = performance.now();
+function tick(){
+  const now = performance.now(), dt = Math.min(now - last, 250) / 1000; last = now;
+  if (now > blowUntil) setSrc("blow", false);
+  if (now > sawUntil) setSrc("drag", false);
+  if (isHost && here() && me.hold && holdingNow() && them.stage === me.stage && them.round === me.round && me.stage < 2) {
+    me.p = Math.min(1, me.p + dt / (me.stage === 0 ? 1.2 : 4));
+    if (me.p >= 1) enter(me.stage + 1);
+    else if (now - lastSent > 150) send();
+    render();
+  }
+  if (now - lastSent > (me.hold ? 200 : 2000)) send();
+}
+
+function paint3d(){
+  const wind = me.stage !== 0 ? 0 : Math.max(src.has("blow") ? .9 : 0, src.has("btn") ? .55 : 0, holdingNow() ? .55 : 0);
+  window.cake3d?.set({ stage: me.stage, p: me.p, wind });
+}
+
+function render(){
+  const on = here(), other = them ? them.name : "your person";
+  $("meName").textContent = me.name;
+  $("themName").textContent = them ? them.name : "Empty seat";
+  $("themChip").className = "person" + (on ? " on" : "") + (holdingNow() ? " holding" : "");
+  $("meChip").className = "person on" + (me.hold ? " holding" : "");
+  $("invite").hidden = !isHost || !!guest || full;
+  $("free").hidden = !(isHost && guest && !on && performance.now() - seenAt > 15000);
+  if (on) seenAt = performance.now();
+
+  let text;
+  if (full) text = "This cake already has its two people.";
+  else if (!on) text = them ? `${other} stepped away. Waiting for them…` : isHost ? "Waiting for your person to join…" : "Finding your person…";
+  else if (me.stage === 2) text = `Happy first year, ${me.name} and ${other}.`;
+  else {
+    const job = me.stage === 0 ? "Blow out the candle together" : "Saw down through the cake together";
+    if (me.hold && holdingNow()) text = "Together now, keep going";
+    else if (me.hold) text = `Waiting for ${other}…`;
+    else if (holdingNow()) text = me.stage === 0 ? `${other} is blowing. Now you!` : `${other} has the knife. Join in!`;
+    else text = job + ".";
+  }
+  $("status").textContent = text;
+
+  const playing = on && !full && me.stage < 2;
+  $("hold").hidden = $("barWrap").hidden = !playing;
+  $("hold").disabled = !playing;
+  $("hold").textContent = me.stage === 0 ? "Or hold here to blow" : "Or hold here to cut";
+  $("mic").hidden = !(playing && me.stage === 0 && !mic && navigator.mediaDevices);
+  $("hint").textContent = !playing ? "" : me.stage === 0 ? (mic ? "Mic is on. Blow at your phone." : "") : "Drag your finger up and down on the cake.";
+  document.querySelector(".people").hidden = full;
+  $("love").hidden = full;
+  $("bar").style.width = me.p * 100 + "%";
+  $("after").hidden = $("again").hidden = full || me.stage !== 2;
+  $("theirNote").hidden = !(them && them.note && them.round === me.round);
+  if (them && them.note) $("theirNote").textContent = `${them.note} — ${them.name}`;
+  paint3d();
+
+  const up = clients.some(c => c.connected);
+  $("net").textContent = up ? "" : "Connecting… if this stays, check your internet.";
+}
+
+/* press and hold */
+const hold = $("hold");
+hold.addEventListener("pointerdown", e => { hold.setPointerCapture(e.pointerId); press(); });
+["pointerup","pointercancel","lostpointercapture","blur"].forEach(t => hold.addEventListener(t, release));
+hold.addEventListener("keydown", e => { if ((e.key === " " || e.key === "Enter") && !e.repeat) { e.preventDefault(); press(); } });
+hold.addEventListener("keyup", e => { if (e.key === " " || e.key === "Enter") release(); });
+hold.addEventListener("contextmenu", e => e.preventDefault());
+
+/* cut with your finger */
+const table = $("scene");
+let finger = null, sawUntil = 0;
+table.addEventListener("pointerdown", e => { if (me.stage === 1 && here()) { finger = e.clientY; table.setPointerCapture(e.pointerId); } });
+table.addEventListener("pointermove", e => {
+  if (finger === null || me.stage !== 1) return;
+  const dy = e.clientY - finger; if (Math.abs(dy) < 4) return;
+  finger = e.clientY; sawUntil = performance.now() + 500; setSrc("drag", true); window.cake3d?.saw(dy);
+});
+["pointerup","pointercancel"].forEach(t => table.addEventListener(t, () => { finger = null; sawUntil = 0; setSrc("drag", false); }));
+
+/* blow into the microphone: a breath is a loud rumble with little high-pitched content */
+let mic = null, blowUntil = 0;
+async function startMic(){
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio:{ echoCancellation:false, noiseSuppression:false, autoGainControl:false } });
+    if (me.stage !== 0) { stream.getTracks().forEach(t => t.stop()); return; }
+    const ctx = new AudioContext(); ctx.resume();
+    const an = ctx.createAnalyser(); an.fftSize = 1024; an.smoothingTimeConstant = .5;
+    ctx.createMediaStreamSource(stream).connect(an);
+    const d = new Uint8Array(an.frequencyBinCount), hz = ctx.sampleRate / 1024;
+    const band = (lo, hi) => { const x = d.slice(Math.ceil(lo/hz), Math.ceil(hi/hz)); return x.reduce((a, v) => a + v, 0) / x.length; };
+    const cal = []; let base = null, held = 0, before = performance.now(); const t0 = before;
+    mic = { stream, ctx, timer: setInterval(() => {
+      an.getByteFrequencyData(d);
+      const now = performance.now(), dt = Math.min(now - before, 80); before = now;
+      const low = band(50, 450);
+      if (now - t0 < 800) { cal.push(low); return; }
+      if (base === null) base = cal.sort((a, b) => a - b)[cal.length >> 1] || 0;
+      const hit = low > Math.max(base * 1.5, base + 25) && band(450, 1200) > base * .5 && band(1200, 2300) < low * .8;
+      held = Math.max(0, Math.min(400, held + (hit ? dt : -dt)));
+      if (hit && held > 200) { blowUntil = now + 900; setSrc("blow", true); }
+    }, 40) };
+    render();
+  } catch { $("hint").textContent = "No microphone. Hold the button instead."; $("mic").hidden = true; }
+}
+function stopMic(){
+  if (!mic) return;
+  clearInterval(mic.timer); mic.stream.getTracks().forEach(t => t.stop()); mic.ctx.close(); mic = null; blowUntil = 0;
+}
+$("mic").addEventListener("click", startMic);
+
+/* sound and sparkle */
+let audio;
+function tune(notes){
+  if (!soundOn || !audio) return;
+  notes.forEach((f,i) => {
+    const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + i * .18;
+    o.type = "sine"; o.frequency.value = f;
+    g.gain.setValueAtTime(.001, t); g.gain.exponentialRampToValueAtTime(.18, t + .02); g.gain.exponentialRampToValueAtTime(.001, t + .5);
+    o.connect(g).connect(audio.destination); o.start(t); o.stop(t + .55);
+  });
+}
+function spawn(cls, style, life, text){
+  const el = document.createElement("div"); el.className = cls; el.textContent = text || "";
+  Object.assign(el.style, style); document.body.appendChild(el); setTimeout(() => el.remove(), life);
+}
+function confetti(){
+  const colors = ["#f0b765","#e2a04a","#fbe4bd","#b98a4a","#f6f0e8"];
+  for (let i = 0; i < 90; i++) spawn("bit", { left:Math.random()*100+"vw", background:colors[i%5],
+    animationDuration:2.5+Math.random()*2.5+"s", animationDelay:Math.random()+"s" }, 6500);
+}
+function floatHearts(){
+  for (let i = 0; i < 16; i++) spawn("heart", { left:15+Math.random()*70+"vw", animationDelay:i*.09+"s" }, 5200);
+}
+
+/* buttons */
+$("join").addEventListener("submit", async e => {
+  e.preventDefault();
+  const name = $("name").value.trim();
+  if (!name) return;
+  if (!window.mqtt) { $("net").textContent = "Could not load. Check your internet and refresh."; return; }
+  me.name = localStorage.cakeName = name;
+  try { audio = new AudioContext(); } catch {}
+  history.replaceState(null, "", "#r=" + secret);
+  $("link").value = location.origin + location.pathname + location.hash;
+  const start = async () => {
+    $("join").hidden = true; $("party").hidden = false;
+    await derive(); connect(); render();
+    setInterval(tick, 50);
+    setInterval(render, 300);
+  };
+  if (!navigator.locks) return start();
+  navigator.locks.request(K, { ifAvailable:true }, lock => {
+    if (!lock) { $("net").textContent = "This cake is already open in another tab."; return; }
+    start(); return new Promise(() => {});
+  });
+});
+$("copy").addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText($("link").value); $("copy").textContent = "Copied!"; }
+  catch { $("link").select(); $("copy").textContent = "Press copy"; }
+});
+$("noteForm").addEventListener("submit", e => {
+  e.preventDefault();
+  me.note = $("note").value.trim(); send();
+  e.submitter.textContent = "Sent"; setTimeout(() => e.submitter.textContent = "Send", 1500);
+});
+$("love").addEventListener("click", () => { me.hearts++; floatHearts(); send(); });
+$("sound").addEventListener("click", () => {
+  soundOn = !soundOn; $("sound").textContent = soundOn ? "Sound on" : "Sound off"; $("sound").setAttribute("aria-pressed", soundOn);
+});
+$("again").addEventListener("click", () => { if (isHost) reset(me.round + 1); else { me.ask = me.round + 1; send(); } render(); });
+$("free").addEventListener("click", () => { guest = null; them = null; delete localStorage[K + ":guest"]; send(); render(); });
+document.addEventListener("visibilitychange", () => { if (document.hidden) { letGo(); stopMic(); } send(); });
+</script>
+</body>
+</html>
