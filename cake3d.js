@@ -27,7 +27,7 @@ const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 80);
 
 const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
 composer.addPass(new RenderPass(scene, camera));
-composer.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), .42, .45, 1.05));
+composer.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), .26, .35, 1.35));
 composer.addPass(new OutputPass());
 
 /* a real studio for reflections (Poly Haven, CC0); the built-in room stays if it can't load */
@@ -94,10 +94,21 @@ const flameTex = paint(128, 256, (g) => {
   blob(225, 18, 22, "rgba(70,110,255,.7)");
 });
 
+const swirl = paint(1024, 512, (g, w, h) => {
+  g.fillStyle = "#fff"; g.fillRect(0, 0, w, h);
+  g.lineCap = "round";
+  for (let i = 0; i < 420; i++) {
+    const x = rnd() * w, y = rnd() * h, len = 40 + rnd() * 170;
+    g.strokeStyle = rnd() > .5 ? `rgba(95,45,20,${.05 + rnd() * .13})` : `rgba(255,240,225,${.08 + rnd() * .22})`; g.lineWidth = 4 + rnd() * 20;
+    g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + len / 2, y + rnd() * 30 - 15, x + len, y + rnd() * 18 - 9); g.stroke();
+  }
+  speckle(g, w, h, 260, ["rgba(60,25,10,.35)"], 1, 3);
+});
+
 /* ---------- materials ---------- */
 const M = (o) => new THREE.MeshPhysicalMaterial(o);
-const butter = M({ color: "#6a3b27", roughness: 0.62, bumpMap: butterBump, bumpScale: 2.2, sheen: 0.4, sheenColor: "#c08a68", side: THREE.DoubleSide });
-const ganache = M({ color: "#2a1007", roughness: 0.17, clearcoat: 1, clearcoatRoughness: 0.06, side: THREE.DoubleSide });
+const butter = M({ map: swirl, color: "#74422c", roughness: 0.62, bumpMap: butterBump, bumpScale: 2.2, sheen: 0.4, sheenColor: "#c08a68", side: THREE.DoubleSide });
+const ganache = M({ color: "#2a1007", roughness: 0.17, clearcoat: 1, clearcoatRoughness: 0.16, side: THREE.DoubleSide });
 const inside = M({ map: crumb, bumpMap: crumb, bumpScale: 1.5, roughness: 0.85, side: THREE.DoubleSide });
 const porcelain = M({ color: "#2b2523", roughness: 0.34, clearcoat: 0.6 });
 const berryRed = M({ color: "#9d0f2c", roughness: 0.28, clearcoat: 0.6, sheen: 0.6, sheenColor: "#ff6a7d" });
@@ -113,7 +124,7 @@ const strawTex = paint(256, 256, (g, w, h) => {
     g.fillStyle = "#e8b75c"; g.beginPath(); g.ellipse(x, y + 1, 2.4, 3.6, 0, 0, TAU); g.fill();
   }
 });
-const strawMat = M({ map: strawTex, bumpMap: strawTex, bumpScale: 3, roughness: 0.25, clearcoat: 0.7 });
+const strawMat = M({ vertexColors: true, map: strawTex, bumpMap: strawTex, bumpScale: 3, roughness: 0.25, clearcoat: 0.7 });
 
 const shadowed = (m) => { m.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); return m; };
 
@@ -174,8 +185,16 @@ function raspberry(s) {
 }
 function strawberry(s) {
   const pts = [[0, 0], [.07, .03], [.14, .11], [.18, .21], [.165, .29], [.11, .335], [0, .33]].map(([x, y]) => new THREE.Vector2(x * s, y * s));
-  const g = new THREE.Group();
-  g.add(new THREE.Mesh(new THREE.LatheGeometry(pts, 32), strawMat));
+  const g = new THREE.Group(), geo = new THREE.LatheGeometry(pts, 40), p = geo.attributes.position, col = [], lean = rnd() * TAU;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), a = Math.atan2(x, z), h = y / (.335 * s);
+    const lump = 1 + .07 * Math.sin(a * 3 + lean) + .04 * Math.sin(a * 5 + h * 7);
+    p.setXYZ(i, x * lump * 1.04, y, z * lump * .94);
+    const c = new THREE.Color().setRGB(1, 1, 1).lerp(new THREE.Color("#ffd9b0"), Math.max(0, h - .72) * 2.4).multiplyScalar(.72 + .28 * Math.min(1, h * 1.8));
+    col.push(c.r, c.g, c.b);
+  }
+  geo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3)); geo.computeVertexNormals();
+  g.add(new THREE.Mesh(geo, strawMat));
   for (let i = 0; i < 6; i++) {
     const l = new THREE.Mesh(new THREE.SphereGeometry(.07 * s, 10, 6), leaf); const a = i / 6 * TAU;
     l.scale.set(1.3, .14, .42); l.position.set(Math.cos(a) * .07 * s, .335 * s, Math.sin(a) * .07 * s); l.rotation.set(0, -a, .25); g.add(l);
@@ -204,7 +223,7 @@ for (let i = 0; i < 60; i++) {
   flake.rotation.set(-Math.PI / 2 + (rnd() - .5) * .5, 0, rnd() * 3); rest.add(at(flake, phi, .3 + rnd() * (R - .45), H + .05));
 }
 
-const shardMat = M({ color: "#5b2c17", roughness: .34, clearcoat: .5 });
+const shardMat = M({ color: "#3f1c0d", roughness: .34, clearcoat: .5 });
 const cherryRed = M({ color: "#5c0314", roughness: .12, clearcoat: 1, clearcoatRoughness: .05 });
 const stemMat = M({ color: "#6b5a24", roughness: .6 });
 function cherry(s) {
@@ -345,6 +364,27 @@ const photo = (kind, color) => {
 };
 photo("diff", true); photo("nor_gl"); photo("rough");
 
+/* gold rim, chocolate pearls round the base, and two tea lights: one each */
+const rimRing = new THREE.Mesh(new THREE.TorusGeometry(2.33, .014, 12, 200), gold); rimRing.rotation.x = Math.PI / 2; rimRing.position.y = .012; scene.add(rimRing);
+const pearlGeo = new THREE.SphereGeometry(.045, 16, 12);
+const pearls = new THREE.InstancedMesh(pearlGeo, shardMat, 150), dummy = new THREE.Object3D();
+for (let i = 0; i < 150; i++) {
+  const a = i / 150 * TAU, gap = Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) < SLICE / 2;
+  dummy.position.set((R + .03) * Math.sin(a), .035, (R + .03) * Math.cos(a)); dummy.scale.setScalar(gap ? 0 : 1); dummy.updateMatrix(); pearls.setMatrixAt(i, dummy.matrix);
+  if (gap) { const one = new THREE.Mesh(pearlGeo, shardMat); one.position.copy(dummy.position); slice.add(shadowed(one)); }   // these travel with the slice
+}
+pearls.castShadow = pearls.receiveShadow = true; cake.add(pearls);
+const teaLights = [[-2.15, -1.9], [2.15, -1.9]].map(([x, z], i) => {
+  const g = new THREE.Group(); g.position.set(x, -.1, z);
+  const cup = new THREE.Mesh(new THREE.CylinderGeometry(.2, .18, .17, 40, 1, true), M({ color: "#c9a064", metalness: 1, roughness: .3, side: THREE.DoubleSide })); cup.position.y = .085;
+  const wax = new THREE.Mesh(new THREE.CylinderGeometry(.185, .17, .13, 40), M({ color: "#f3e6cd", roughness: .5, emissive: "#7a4a14" })); wax.position.y = .066;
+  const tip = sprite(flameTex); tip.center.set(.5, .1); tip.position.y = .13; tip.scale.set(.11, .23, 1);
+  const glow = sprite(glowTex([[0, "rgba(255,170,70,.4)"], [1, "rgba(255,140,40,0)"]])); glow.position.y = .2; glow.scale.setScalar(.8);
+  const light = new THREE.PointLight("#ff9b3d", 1.1, 4, 1.8); light.position.y = .35;
+  shadowed(cup); g.add(cup, wax, tip, glow, light); scene.add(g);
+  return { tip, light, phase: i * 2.3 };
+});
+
 /* distant, out-of-focus room lights */
 const bokehTex = glowTex([[0, "rgba(255,190,110,.55)"], [.62, "rgba(255,170,90,.38)"], [1, "rgba(255,150,70,0)"]]);
 const bokeh = Array.from({ length: 34 }, () => {
@@ -364,6 +404,12 @@ key.shadow.mapSize.set(1024, 1024); key.shadow.radius = 5; key.shadow.bias = -.0
 Object.assign(key.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4 }); scene.add(key);
 const rim = new THREE.DirectionalLight("#ff9d5c", 1.5); rim.position.set(4, 2.5, -4); scene.add(rim);
 const fire = new THREE.PointLight("#ff9b3d", 4, 9, 1.6); fire.position.y = 1.02; candle.add(fire);
+
+/* drag to look round the cake (not while sawing it) */
+let turn = 0, turnGoal = 0, grabX = null;
+canvas.addEventListener("pointerdown", (e) => { if (want.stage !== 1) grabX = e.clientX; });
+addEventListener("pointermove", (e) => { if (grabX === null) return; turnGoal = THREE.MathUtils.clamp(turnGoal - (e.clientX - grabX) * .006, -1.2, 1.2); grabX = e.clientX; });
+["pointerup", "pointercancel"].forEach((n) => addEventListener(n, () => (grabX = null)));
 
 /* ---------- state and motion ---------- */
 let smoothDist = 0, smoothLift = 0, want = { stage: 0, p: 0 }, shownStage = 0, p = 0, out = 0;
@@ -495,7 +541,13 @@ renderer.setAnimationLoop(() => {
   smoothDist += (goal - smoothDist) * (smoothDist ? ease : 1); smoothLift += (lift - smoothLift) * ease;
   camera.setViewOffset(w, h, 0, smoothLift, w, h);
   const dist = smoothDist;
-  const az = k * .62 + (calm ? 0 : Math.sin(t * .18) * .06), el = .44 + k * .1;
+  if (want.stage === 1) turnGoal = 0;
+  turn += (turnGoal - turn) * ease;
+  teaLights.forEach((q) => {
+    const f = calm ? 1 : 1 + Math.sin(t * 11 + q.phase) * .07 + Math.sin(t * 23 + q.phase) * .05;
+    q.tip.scale.set(.11 * f, .23 * (2 - f), 1); q.light.intensity = 1.1 * f;
+  });
+  const az = turn + k * .62 + (calm ? 0 : Math.sin(t * .18) * .06), el = .44 + k * .1;
   const far = dist * (1 + (1 - arrive) * .45);
   camera.position.set(Math.sin(az) * Math.cos(el) * far, .8 + Math.sin(el) * far, Math.cos(az) * Math.cos(el) * far);
   camera.lookAt(0, .75, .2);
