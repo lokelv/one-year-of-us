@@ -5,6 +5,7 @@ import { RGBELoader } from "three/addons/loaders/RGBELoader.js";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 
 const R = 1.45, H = 1.15, SLICE = 0.62, TAU = Math.PI * 2;
@@ -23,12 +24,26 @@ scene.background = new THREE.Color("#0f0b0a");
 scene.fog = new THREE.Fog("#0f0b0a", 11, 26);
 scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 scene.environmentIntensity = .32;
-const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 80);
+const camera = new THREE.PerspectiveCamera(23, 1, 0.1, 80);
 
 const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
 composer.addPass(new RenderPass(scene, camera));
 composer.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), .26, .35, 1.35));
 composer.addPass(new OutputPass());
+const film = new ShaderPass({
+  uniforms: { tDiffuse: { value: null }, time: { value: 0 } },
+  vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float time; varying vec2 vUv;
+    void main(){
+      vec2 d = vUv - .5; float edge = smoothstep(.18, .62, dot(d, d) * 1.6);
+      vec3 c = texture2D(tDiffuse, vUv).rgb;
+      vec3 soft = (texture2D(tDiffuse, vUv + d * .012).rgb + texture2D(tDiffuse, vUv - d * .012).rgb
+        + texture2D(tDiffuse, vUv + vec2(d.y, -d.x) * .012).rgb + texture2D(tDiffuse, vUv - vec2(d.y, -d.x) * .012).rgb) * .25;
+      c = mix(c, soft, edge) * (1. - .5 * edge);                       // lens falloff: soft and darker at the edges
+      c += (fract(sin(dot(vUv * 913. + fract(time), vec2(12.9898, 78.233))) * 43758.5453) - .5) * .035;
+      gl_FragColor = vec4(c, 1.); }`
+});
+composer.addPass(film);
 
 /* a real studio for reflections (Poly Haven, CC0); the built-in room stays if it can't load */
 new RGBELoader().load("https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/brown_photostudio_02_1k.hdr", (hdr) => {
@@ -128,6 +143,17 @@ const strawMat = M({ vertexColors: true, map: strawTex, bumpMap: strawTex, bumpS
 
 const shadowed = (m) => { m.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); return m; };
 
+const ripple = paint(512, 512, (g, w, h) => {
+  g.fillStyle = "#808080"; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 240; i++) {
+    const x = rnd() * w, y = rnd() * h, r = 14 + rnd() * 46, q = g.createRadialGradient(x, y, 0, x, y, r);
+    q.addColorStop(0, rnd() > .5 ? "rgba(255,255,255,.16)" : "rgba(0,0,0,.16)"); q.addColorStop(1, "rgba(128,128,128,0)");
+    g.fillStyle = q; g.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+}, false);
+ripple.wrapS = ripple.wrapT = THREE.RepeatWrapping;
+Object.assign(ganache, { bumpMap: ripple, bumpScale: 1.6, roughness: .22, clearcoat: .7 });
+
 /* ---------- cake pieces ---------- */
 function surface(phi0, phi1, profile, segs, mat) {
   const pos = [], uv = [], idx = [], n = profile(phi0).length;
@@ -171,6 +197,8 @@ function sector(phi0, phi1) {
     const d = dripDepth(phi);
     return [[R, H - d - .012], [R + .03, H - d + .012], [R + .038, H - d + .06], [R + .022, H - .09], [R + .012, H - .02], [R - .05, H + .032], [R - .2, H + .04], [0, H + .042]];
   }, segs, ganache));
+  const top = grp.children[1].geometry, at3 = top.attributes.position, flat = top.attributes.uv;
+  for (let i = 0; i < at3.count; i++) flat.setXY(i, (at3.getX(i) + at3.getY(i) * .7) * .5, (at3.getZ(i) + at3.getY(i) * .7) * .5);
   grp.add(cutFace(phi0), cutFace(phi1));
   return shadowed(grp);
 }
@@ -241,13 +269,32 @@ function cherry(s) {
   const c = cherry(1 + rnd() * .15); c.rotation.set((rnd() - .5) * .4, rnd() * TAU, (rnd() - .5) * .4);
   rest.add(shadowed(at(c, phi, R - .52 - (i % 2) * .08)));
 });
-/* thin broken chocolate, standing at the back */
-[[2.55, 1], [2.95, 1.35], [3.35, .9]].forEach(([phi, k]) => {
-  const shape = new THREE.Shape(); shape.moveTo(-.2, 0); shape.lineTo(.22, 0); shape.lineTo(.17, .3 * k); shape.lineTo(.04, .24 * k); shape.lineTo(-.05, .58 * k); shape.lineTo(-.17, .22 * k);
-  const shard = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: .022, bevelThickness: .006, bevelSize: .006, bevelSegments: 2 }), shardMat);
-  shard.scale.set(1, .72, 1);
-  shard.rotation.set(-.2, phi + Math.PI, (rnd() - .5) * .25); rest.add(shadowed(at(shard, phi, R - .62, H + .02)));
+/* chocolate curls, the kind shaved off a warm slab */
+[[2.5, 1.15], [2.85, .9], [3.2, 1.25], [3.55, .85], [1.45, .8]].forEach(([phi, k]) => {
+  const curl = new THREE.Mesh(new THREE.CylinderGeometry(.075 * k, .09 * k, .46 * k, 28, 1, true, rnd() * TAU, TAU * (.68 + rnd() * .2)), shardMat);
+  curl.rotation.set(Math.PI / 2 - .5 * rnd(), 0, rnd() * TAU); rest.add(shadowed(at(curl, phi, R - .6 - rnd() * .12, H + .1)));
 });
+/* mint sprigs */
+const mint = M({ color: "#3c7a34", roughness: .55, sheen: .6, sheenColor: "#a8e08a", side: THREE.DoubleSide });
+const leafShape = new THREE.Shape(); leafShape.moveTo(0, 0); leafShape.quadraticCurveTo(.13, .08, 0, .28); leafShape.quadraticCurveTo(-.13, .08, 0, 0);
+[1.95, 3.95].forEach((phi) => {
+  const sprig = new THREE.Group();
+  for (let i = 0; i < 4; i++) {
+    const geo = new THREE.ShapeGeometry(leafShape, 16), p = geo.attributes.position;
+    for (let j = 0; j < p.count; j++) p.setZ(j, Math.abs(p.getX(j)) * .5 + p.getY(j) * p.getY(j) * .7);
+    geo.computeVertexNormals();
+    const l = new THREE.Mesh(geo, mint); l.rotation.set(-Math.PI / 2 + .35, 0, i * 1.7 + rnd()); l.position.y = .1 + i * .012; l.scale.setScalar(.75 + rnd() * .35); sprig.add(l);
+  }
+  rest.add(shadowed(at(sprig, phi, R - .4)));
+});
+/* a dusting of icing sugar over the fruit */
+const sugar = M({ color: "#fff6ee", roughness: .95, emissive: "#3a322c" }), grain = new THREE.CircleGeometry(.007, 5);
+const dust = new THREE.InstancedMesh(grain, sugar, 700), fleck = new THREE.Object3D();
+for (let i = 0; i < 700; i++) {
+  const phi = 1.2 + rnd() * 3.8, r = R - .28 + (rnd() + rnd() - 1) * .34;
+  fleck.position.set(r * Math.sin(phi), H + .049, r * Math.cos(phi)); fleck.rotation.set(-Math.PI / 2, 0, rnd() * 3); fleck.scale.setScalar(.4 + rnd()); fleck.updateMatrix(); dust.setMatrixAt(i, fleck.matrix);
+}
+cake.add(dust);
 
 /* one tall candle, on the slice */
 const candle = new THREE.Group();
@@ -405,6 +452,14 @@ Object.assign(key.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4 }); sc
 const rim = new THREE.DirectionalLight("#ff9d5c", 1.5); rim.position.set(4, 2.5, -4); scene.add(rim);
 const fire = new THREE.PointLight("#ff9b3d", 4, 9, 1.6); fire.position.y = 1.02; candle.add(fire);
 
+const shade = glowTex([[0, "rgba(0,0,0,.75)"], [.55, "rgba(0,0,0,.45)"], [1, "rgba(0,0,0,0)"]]);
+const contact = (parent, x, y, z, size) => {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(size, size), new THREE.MeshBasicMaterial({ map: shade, transparent: true, depthWrite: false }));
+  m.rotation.x = -Math.PI / 2; m.position.set(x, y, z); parent.add(m); return m;
+};
+contact(scene, 0, .004, 0, R * 2.75);
+rest.children.slice(4).forEach((o) => { if (o.position.y < H + .06) contact(rest, o.position.x, H + .046, o.position.z, .36); });
+
 /* drag to look round the cake (not while sawing it) */
 let turn = 0, turnGoal = 0, grabX = null;
 canvas.addEventListener("pointerdown", (e) => { if (want.stage !== 1) grabX = e.clientX; });
@@ -536,7 +591,7 @@ renderer.setAnimationLoop(() => {
   const dock = document.querySelector("#party:not([hidden]), #join:not([hidden])");
   const bottom = dock ? dock.getBoundingClientRect().top : h;
   const free = Math.max(h * .3, bottom - top);
-  const goal = Math.max(8, 1.85 / (half * camera.aspect), 3.7 * h / (2 * half * free));
+  const goal = Math.max(10.5, 1.85 / (half * camera.aspect), 3.7 * h / (2 * half * free));
   const lift = h / 2 - (top + bottom) / 2;
   smoothDist += (goal - smoothDist) * (smoothDist ? ease : 1); smoothLift += (lift - smoothLift) * ease;
   camera.setViewOffset(w, h, 0, smoothLift, w, h);
@@ -553,6 +608,7 @@ renderer.setAnimationLoop(() => {
   camera.lookAt(0, .75, .2);
   scene.fog.near = dist + 2; scene.fog.far = dist + 17;
   if (!calm) bokeh.forEach((s, i) => (s.position.y += Math.sin(t * .3 + i) * .0007));
+  film.uniforms.time.value = calm ? 0 : t;
   composer.render();
 });
 document.body.classList.add("has3d");
